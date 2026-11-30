@@ -176,7 +176,8 @@ app.get(
     if (!video) return res.status(404).json({ error: 'Video non trovato' });
     res.setHeader('Cache-Control', 'no-store');
     if (STREAM_MODE === 'proxy') return res.json({ mode: 'proxy', url: `/api/videos/${video.id}/stream` });
-    res.json({ mode: 'direct', ...(await directVideoUrl(video.driveId, { fresh: req.query.fresh === '1' })) });
+    const options = { fresh: req.query.fresh === '1', preferKey: req.query.via === 'key' };
+    res.json({ mode: 'direct', ...(await directVideoUrl(video.driveId, options)) });
   })
 );
 

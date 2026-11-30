@@ -14,10 +14,15 @@ export default function Player({ video, onClose }) {
   const [source, setSource] = useState(null); // { url, mode: 'direct' | 'proxy' }
   const resumeAt = useRef(null); // punto da cui ripartire dopo il rinnovo del permesso
   const retries = useRef(0);
+  const hasPlayed = useRef(false); // il video è partito almeno una volta con l'accesso attuale
+  const triedKey = useRef(false);
 
-  const loadSource = useCallback(async (fresh = false) => {
+  const loadSource = useCallback(async ({ fresh = false, viaKey = false } = {}) => {
     try {
-      const res = await fetch(`/api/videos/${video.id}/source${fresh ? '?fresh=1' : ''}`);
+      const params = new URLSearchParams();
+      if (fresh) params.set('fresh', '1');
+      if (viaKey) params.set('via', 'key');
+      const res = await fetch(`/api/videos/${video.id}/source${params.size ? `?${params}` : ''}`);
       if (!res.ok) throw new Error(res.status === 401 ? 'sessione' : `errore ${res.status}`);
       setSource({ ...(await res.json()), loadedAt: Date.now() });
     } catch (err) {
@@ -108,6 +113,42 @@ export default function Player({ video, onClose }) {
   async function diagnose() {
     const mediaError = ref.current?.error;
     const code = mediaError ? ` (codice ${mediaError.code}${mediaError.message ? `: ${mediaError.message}` : ''})` : '';
+    // In modalità diretta: chiede a Google un pezzetto del video e mostra la sua risposta esatta
+    if (source?.mode === 'direct') {
+      try {
+        const res = await fetch(source.url, { headers: { Range: 'bytes=0-63' } });
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          let reason = text.slice(0, 200);
+          try {
+            const e = JSON.parse(text).error;
+            reason = [e.errors?.[0]?.reason || e.status, e.message].filter(Boolean).join(': ');
+          } catch {
+            /* risposta non JSON */
+          }
+          setError({
+            title: 'Google ha rifiutato la richiesta del video',
+            text: /quota/i.test(reason)
+              ? 'Google ha raggiunto il limite giornaliero di download per questo video. Si sblocca da solo entro 24 ore.'
+              : res.status === 404 || res.status === 403
+                ? 'Probabilmente la cartella del video su Drive non è condivisa con l’account di servizio del sito ' +
+                  '(l’indirizzo che finisce con .iam.gserviceaccount.com). Condividila come Visualizzatore e riprova.'
+                : 'Riprova tra qualche minuto. Se l’errore resta, manda uno screenshot di questo messaggio.',
+            details: [`Accesso: ${source.via || '?'} · risposta di Google: ${res.status}`, reason || '(nessun dettaglio)', code.trim()].filter(Boolean),
+          });
+          return;
+        }
+      } catch (err) {
+        setError({
+          title: 'Il browser non riesce a contattare Google',
+          text:
+            'La richiesta del video a Google è stata bloccata prima di partire (rete, estensione del browser ' +
+            'o blocco degli annunci). Prova a disattivare eventuali blocchi o ad aprire il sito da un altro browser.',
+          details: [`Accesso: ${source.via || '?'}`, err.message, code.trim()].filter(Boolean),
+        });
+        return;
+      }
+    }
     try {
       const res = await fetch(streamUrl(video), { headers: { Range: 'bytes=0-63' } });
       if (!res.ok) {
@@ -185,6 +226,7 @@ export default function Player({ video, onClose }) {
         onPlaying={() => {
           setLoading(false);
           retries.current = 0;
+          hasPlayed.current = true;
         }}
         onCanPlay={() => setLoading(false)}
         onPause={poke}
@@ -196,11 +238,19 @@ export default function Player({ video, onClose }) {
           const el = ref.current;
           if (!source?.url) return;
           // Il permesso di Google dura un'ora: se scade durante un video lungo, lo rinnova e riparte dallo stesso punto.
-          if (source.mode === 'direct' && retries.current < 2) {
+          if (source.mode === 'direct' && retries.current < 3) {
             retries.current += 1;
             resumeAt.current = el?.currentTime > 0 ? el.currentTime : null;
             setLoading(true);
-            loadSource(true);
+            if (!hasPlayed.current && source.via === 'account di servizio' && !triedKey.current) {
+              // Il permesso dell'account di servizio non è stato accettato dal browser: prova con la chiave API
+              triedKey.current = true;
+              loadSource({ viaKey: true });
+            } else {
+              // Probabilmente il permesso è scaduto durante la visione: ne chiede uno nuovo
+              hasPlayed.current = false;
+              loadSource({ fresh: true, viaKey: triedKey.current });
+            }
             return;
           }
           setLoading(false);

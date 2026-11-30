@@ -122,16 +122,46 @@ function boundedRange(header) {
  * senza passare dal server (che così non consuma traffico).
  * Con l'account di servizio include un permesso temporaneo (1 ora, sola lettura).
  */
-export async function directVideoUrl(fileId, { fresh = false } = {}) {
+const directAccessCache = new Map(); // fileId -> { viaToken: boolean, at }
+
+/** Controlla (con una piccola richiesta) se l'account di servizio vede il file. */
+async function serviceAccountCanRead(fileId, token) {
+  const cached = directAccessCache.get(fileId);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.viaToken;
+  let viaToken = false;
+  try {
+    const res = await fetch(`${API}/${fileId}?fields=id&supportsAllDrives=true`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    viaToken = res.ok;
+    if (!res.ok) {
+      console.warn(
+        `Avviso: l'account di servizio non vede il file ${fileId} (${res.status}). ` +
+          `Condividi la sua cartella con ${serviceAccountEmail()}. Per ora uso la chiave API.`
+      );
+    }
+  } catch {
+    viaToken = true; // errore di rete: si prova comunque col permesso
+  }
+  directAccessCache.set(fileId, { viaToken, at: Date.now() });
+  return viaToken;
+}
+
+export async function directVideoUrl(fileId, { fresh = false, preferKey = false } = {}) {
   const base = `${API}/${fileId}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`;
   const token = await getAccessToken(fresh ? Infinity : 40 * 60 * 1000).catch((err) => {
     console.error(`✖ ${err.message}`);
     return null;
   });
-  if (token) return { url: `${base}&access_token=${encodeURIComponent(token)}`, expiresAt: accessTokenExpiry() };
-  if (API_KEY()) return { url: `${base}&key=${API_KEY()}`, expiresAt: null };
+  if (fresh) directAccessCache.delete(fileId);
+  const useToken = token && !(preferKey && API_KEY()) && (!API_KEY() || (await serviceAccountCanRead(fileId, token)));
+  if (useToken) {
+    return { url: `${base}&access_token=${encodeURIComponent(token)}`, via: 'account di servizio', expiresAt: accessTokenExpiry() };
+  }
+  if (API_KEY()) return { url: `${base}&key=${API_KEY()}`, via: 'chiave API', expiresAt: null };
   return {
     url: `https://drive.usercontent.google.com/download?id=${fileId}&export=download&confirm=t`,
+    via: 'download diretto',
     expiresAt: null,
   };
 }
