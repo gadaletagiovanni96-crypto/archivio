@@ -32,6 +32,7 @@ export default function Player({ video, onClose }) {
   const [tech, setTech] = useState(null); // "Dettagli tecnici"
   const candidates = useRef([]); // metodi di accesso possibili, in ordine
   const methodIndex = useRef(0);
+  const accessNote = useRef('');
 
   const loadSource = useCallback(
     async ({ fresh = false } = {}) => {
@@ -58,6 +59,7 @@ export default function Player({ video, onClose }) {
           if (!list.length) list.push({ via: 'download diretto', url: opts.publicUrl });
         }
         candidates.current = list;
+        accessNote.current = opts.serviceAccount ? `Account di servizio: ${opts.serviceAccount}` : '';
         methodIndex.current = Math.min(methodIndex.current, list.length - 1);
         setSource({ ...list[methodIndex.current], loadedAt: Date.now() });
       } catch (err) {
@@ -172,7 +174,13 @@ export default function Player({ video, onClose }) {
                 ? 'Probabilmente la cartella del video su Drive non è condivisa con l’account di servizio del sito ' +
                   '(l’indirizzo che finisce con .iam.gserviceaccount.com). Condividila come Visualizzatore e riprova.'
                 : 'Riprova tra qualche minuto. Se l’errore resta, manda uno screenshot di questo messaggio.',
-            details: [`Accesso: ${source.via || '?'} · risposta di Google: ${res.status}`, reason || '(nessun dettaglio)', code.trim()].filter(Boolean),
+            details: [
+              accessNote.current,
+              `Metodi provati: ${candidates.current.slice(0, methodIndex.current + 1).map((c) => c.via).join(' → ')}`,
+              `Ultimo: ${source.via || '?'} · risposta di Google: ${res.status}`,
+              reason || '(nessun dettaglio)',
+              code.trim(),
+            ].filter(Boolean),
           });
           return;
         }

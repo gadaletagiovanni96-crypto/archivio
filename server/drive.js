@@ -166,6 +166,7 @@ export async function directVideoOptions(fileId, { fresh = false } = {}) {
   return {
     fileId,
     token: token && info.ok ? token : null,
+    serviceAccount: !token ? 'non configurato' : info.ok ? 'vede il file' : `non vede il file: condividilo con ${serviceAccountEmail()}`,
     size: info.size || null,
     mimeType: info.mimeType || null,
     expiresAt: token ? accessTokenExpiry() : null,
