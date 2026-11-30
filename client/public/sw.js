@@ -21,8 +21,30 @@ self.addEventListener('message', (event) => {
 });
 
 function record(entry) {
-  stats.push({ at: new Date().toLocaleTimeString(), ...entry });
+  const item = { at: new Date().toLocaleTimeString(), ...entry };
+  stats.push(item);
   if (stats.length > 50) stats.shift();
+  return item;
+}
+
+/** Misura quanto velocemente arrivano i dati del pezzo (in Mbit/s). */
+function measured(body, item) {
+  const t0 = Date.now();
+  let bytes = 0;
+  return body.pipeThrough(
+    new TransformStream({
+      transform(chunk, controller) {
+        bytes += chunk.byteLength;
+        const s = (Date.now() - t0) / 1000;
+        if (s > 0.5) item.speed = `${((bytes * 8) / s / 1e6).toFixed(1)} Mbit/s`;
+        item.received = `${(bytes / 1e6).toFixed(1)} MB in ${s.toFixed(1)} s`;
+        controller.enqueue(chunk);
+      },
+      flush() {
+        item.done = true;
+      },
+    })
+  );
 }
 
 function jsonError(status, message) {
@@ -76,13 +98,13 @@ async function handle(request, url) {
   const length = Number(upstream.headers.get('content-length')) || end - start + 1;
   const realEnd = start + length - 1;
   const total = size || '*';
-  record({ range: `${start}-${realEnd}`, status: upstream.status, ms: Date.now() - t0, total });
+  const item = record({ range: `${start}-${realEnd}`, status: upstream.status, ms: Date.now() - t0, total });
 
   if (upstream.status === 200 && start > 0) {
     // Google ha ignorato la richiesta di un pezzo: si passa la risposta così com'è
     return upstream;
   }
-  return new Response(upstream.body, {
+  return new Response(measured(upstream.body, item), {
     status: 206,
     headers: {
       'Content-Type': type.startsWith('video/') ? type.replace('quicktime', 'mp4') : 'video/mp4',

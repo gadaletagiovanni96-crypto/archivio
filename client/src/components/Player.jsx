@@ -369,7 +369,15 @@ export default function Player({ video, onClose }) {
             {tech.richieste.length === 0 && <li>nessuna</li>}
             {tech.richieste.map((r, i) => (
               <li key={i}>
-                {[r.at, r.range && `byte ${r.range}${r.total ? `/${r.total}` : ''}`, r.status && `esito ${r.status}`, r.ms && `${r.ms} ms`, r.detail]
+                {[
+                  r.at,
+                  r.range && `byte ${r.range}${r.total ? `/${r.total}` : ''}`,
+                  r.status && `esito ${r.status}`,
+                  r.ms && `risposta in ${r.ms} ms`,
+                  r.received && `${r.received}${r.done ? ' (completo)' : ''}`,
+                  r.speed && `velocità ${r.speed}`,
+                  r.detail,
+                ]
                   .filter(Boolean)
                   .join(' · ')}
               </li>
