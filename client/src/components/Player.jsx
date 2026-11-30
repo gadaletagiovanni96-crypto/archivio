@@ -4,15 +4,16 @@ import { clearProgress, formatClock, getProgress, saveProgress } from '../utils.
 import { BackIcon, ReplayIcon } from './Icons.jsx';
 
 /** Attende che l'aiutante del browser (service worker) sia attivo su questa pagina. */
-async function serviceWorkerReady() {
+async function serviceWorkerReady(waitMs = 4500) {
   if (!('serviceWorker' in navigator)) return false;
   if (navigator.serviceWorker.controller) return true;
   const timeout = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  await Promise.race([navigator.serviceWorker.ready, timeout(3000)]);
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  await Promise.race([navigator.serviceWorker.ready, timeout(waitMs * 0.6)]);
   if (navigator.serviceWorker.controller) return true;
   await Promise.race([
     new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true })),
-    timeout(1500),
+    timeout(waitMs * 0.4),
   ]);
   return Boolean(navigator.serviceWorker.controller);
 }
@@ -33,16 +34,20 @@ export default function Player({ video, onClose }) {
   const candidates = useRef([]); // metodi di accesso possibili, in ordine
   const methodIndex = useRef(0);
   const accessNote = useRef('');
+  const swMissing = useRef(false); // l'account di servizio vede il file ma l'aiutante non è attivo
 
   const loadSource = useCallback(
     async ({ fresh = false } = {}) => {
       try {
-        const [res, swReady] = await Promise.all([
+        let [res, swReady] = await Promise.all([
           fetch(`/api/videos/${video.id}/source${fresh ? '?fresh=1' : ''}`),
           serviceWorkerReady(),
         ]);
         if (!res.ok) throw new Error(res.status === 401 ? 'sessione' : `errore ${res.status}`);
         const opts = await res.json();
+        // Il file è leggibile solo con l'account di servizio: vale la pena aspettare l'aiutante più a lungo
+        if (opts.token && !swReady) swReady = await serviceWorkerReady(8000);
+        swMissing.current = Boolean(opts.token && !swReady);
         const list = [];
         if (opts.mode === 'proxy') list.push({ via: 'server', url: opts.url });
         else {
@@ -165,6 +170,17 @@ export default function Player({ video, onClose }) {
             reason = [e.errors?.[0]?.reason || e.status, e.message].filter(Boolean).join(': ');
           } catch {
             /* risposta non JSON */
+          }
+          if (swMissing.current) {
+            setError({
+              title: 'Serve ricaricare la pagina',
+              text:
+                'Questo video si apre con l’account di servizio, che ha bisogno dell’aiutante del browser. ' +
+                'L’aiutante si è appena installato e diventa attivo ricaricando la pagina.',
+              details: [],
+              reload: true,
+            });
+            return;
           }
           setError({
             title: 'Google ha rifiutato la richiesta del video',
@@ -409,9 +425,26 @@ export default function Player({ video, onClose }) {
               ))}
             </ul>
           )}
-          <button className="btn btn-light" onClick={close}>
-            Torna all'archivio
-          </button>
+          <div className="player-error-actions">
+            {error.reload && (
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  try {
+                    sessionStorage.setItem('archivio:autoplay', video.id);
+                  } catch {
+                    /* memoria non disponibile */
+                  }
+                  window.location.reload();
+                }}
+              >
+                Ricarica e riproduci
+              </button>
+            )}
+            <button className="btn btn-light" onClick={close}>
+              Torna all'archivio
+            </button>
+          </div>
         </div>
       )}
     </div>

@@ -36,7 +36,17 @@ export default function App() {
     setLoading(true);
     setLoadError('');
     try {
-      setVideos(await api.listVideos());
+      const list = await api.listVideos();
+      setVideos(list);
+      // Dopo "Ricarica e riproduci" riapre il video che si stava guardando
+      try {
+        const id = sessionStorage.getItem('archivio:autoplay');
+        sessionStorage.removeItem('archivio:autoplay');
+        const v = id && list.find((x) => x.id === id);
+        if (v) setPlaying(v);
+      } catch {
+        /* memoria non disponibile */
+      }
     } catch (err) {
       if (err.status === 401) setAuth(false);
       else setLoadError(err.message);

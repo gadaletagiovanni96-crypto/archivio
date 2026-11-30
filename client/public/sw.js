@@ -27,24 +27,40 @@ function record(entry) {
   return item;
 }
 
-/** Misura quanto velocemente arrivano i dati del pezzo (in Mbit/s). */
-function measured(body, item) {
+/**
+ * Passa i dati del pezzo al player misurandone la velocità (Mbit/s).
+ * Se il player abbandona il pezzo (per esempio dopo un salto), interrompe subito
+ * il download da Google, così non rallenta il pezzo nuovo.
+ */
+function measured(body, item, abort) {
   const t0 = Date.now();
   let bytes = 0;
-  return body.pipeThrough(
-    new TransformStream({
-      transform(chunk, controller) {
-        bytes += chunk.byteLength;
+  const reader = body.getReader();
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          item.done = true;
+          controller.close();
+          return;
+        }
+        bytes += value.byteLength;
         const s = (Date.now() - t0) / 1000;
         if (s > 0.5) item.speed = `${((bytes * 8) / s / 1e6).toFixed(1)} Mbit/s`;
         item.received = `${(bytes / 1e6).toFixed(1)} MB in ${s.toFixed(1)} s`;
-        controller.enqueue(chunk);
-      },
-      flush() {
-        item.done = true;
-      },
-    })
-  );
+        controller.enqueue(value);
+      } catch (err) {
+        item.detail = `interrotto: ${err.message}`;
+        controller.error(err);
+      }
+    },
+    cancel() {
+      item.detail = 'abbandonato dal player (salto)';
+      reader.cancel().catch(() => {});
+      abort.abort();
+    },
+  });
 }
 
 function jsonError(status, message) {
@@ -72,6 +88,7 @@ async function handle(request, url) {
   }
 
   const t0 = Date.now();
+  const abort = new AbortController();
   let upstream;
   try {
     upstream = await fetch(
@@ -81,6 +98,7 @@ async function handle(request, url) {
         mode: 'cors',
         credentials: 'omit',
         cache: 'no-store',
+        signal: abort.signal,
       }
     );
   } catch (err) {
@@ -104,7 +122,7 @@ async function handle(request, url) {
     // Google ha ignorato la richiesta di un pezzo: si passa la risposta così com'è
     return upstream;
   }
-  return new Response(measured(upstream.body, item), {
+  return new Response(measured(upstream.body, item, abort), {
     status: 206,
     headers: {
       'Content-Type': type.startsWith('video/') ? type.replace('quicktime', 'mp4') : 'video/mp4',

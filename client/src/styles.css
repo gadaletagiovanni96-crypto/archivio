@@ -301,6 +301,7 @@ a { color: inherit; }
   position: absolute; max-width: 520px; margin: 0 16px; background: var(--bg-2); padding: 2rem;
   border-radius: 10px; text-align: center;
 }
+.player-error-actions { display: flex; gap: 0.6rem; justify-content: center; flex-wrap: wrap; }
 .player-error h3 { margin: 0 0 0.5rem; font-size: 1.6rem; }
 .player-error p { color: var(--muted); line-height: 1.5; }
 .player-error-details {
