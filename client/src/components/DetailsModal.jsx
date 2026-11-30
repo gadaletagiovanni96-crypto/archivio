@@ -4,6 +4,35 @@ import Cover from './Cover.jsx';
 import { EditIcon, PlayIcon, TrashIcon } from './Icons.jsx';
 import { formatClock, formatDuration } from '../utils.js';
 
+/** Stato dell'aiutante del browser, con il motivo se non è attivo. */
+async function serviceWorkerStatus() {
+  const label = 'Aiutante del browser (service worker)';
+  const browser = navigator.userAgent.match(/(Edg|OPR|Firefox|SamsungBrowser|CriOS|Chrome|Version)\/[\d.]+/g)?.pop() || navigator.userAgent.slice(0, 80);
+  if (!('serviceWorker' in navigator)) {
+    return { label, ok: false, status: 'NON disponibile', detail: `Questo browser non lo supporta o lo ha disattivato (finestra privata?). Browser: ${browser}` };
+  }
+  if (navigator.serviceWorker.controller) {
+    return { label, ok: true, status: 'attivo', detail: 'necessario per i video condivisi solo con l’account di servizio' };
+  }
+  try {
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    const state = (reg.active || reg.waiting || reg.installing)?.state || 'sconosciuto';
+    return {
+      label,
+      ok: false,
+      status: 'installato ma non ancora in uso',
+      detail: `Stato: ${state}. Ricarica la pagina normalmente (non con Ctrl+F5 né Maiusc+Ricarica) e premi di nuovo Verifica accesso. Browser: ${browser}`,
+    };
+  } catch (err) {
+    return {
+      label,
+      ok: false,
+      status: 'bloccato',
+      detail: `Il browser ha rifiutato l’installazione: ${err.name}: ${err.message}. Di solito succede se il browser blocca cookie e dati dei siti, o in una finestra privata. Browser: ${browser}`,
+    };
+  }
+}
+
 export default function DetailsModal({ video, progress, onClose, onPlay, onEdit, onDelete }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -16,13 +45,7 @@ export default function DetailsModal({ video, progress, onClose, onPlay, onEdit,
       const res = await fetch(`/api/videos/${video.id}/check`);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Errore ${res.status}`);
-      const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
-      data.results.push({
-        label: 'Aiutante del browser (service worker)',
-        ok: Boolean(sw),
-        status: sw ? 'attivo' : 'NON attivo',
-        detail: sw ? 'necessario per i video condivisi solo con l’account di servizio' : 'ricarica la pagina normalmente (senza Ctrl+F5) e riprova',
-      });
+      data.results.push(await serviceWorkerStatus());
       setCheck(data);
     } catch (err) {
       setCheck({ results: [{ label: 'Verifica', ok: false, status: '-', detail: err.message }] });
