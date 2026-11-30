@@ -258,6 +258,8 @@ export default function Player({ video, onClose }) {
       buffered.push(`${formatClock(el.buffered.start(i))}–${formatClock(el.buffered.end(i))}`);
     }
     const info = {
+      browser: navigator.userAgent.match(/(Edg|OPR|Firefox|SamsungBrowser|CriOS|Chrome|Version)\/[\d.]+/g)?.pop() || navigator.userAgent.slice(0, 80),
+      aiutante: navigator.serviceWorker?.controller ? 'attivo' : 'NON attivo',
       metodo: source?.via || '?',
       stato: el ? `pronto ${el.readyState}/4 · rete ${el.networkState} · ${el.paused ? 'in pausa' : 'in riproduzione'}` : '?',
       posizione: el ? `${formatClock(el.currentTime)} / ${formatClock(el.duration)}` : '?',
@@ -356,6 +358,7 @@ export default function Player({ video, onClose }) {
       </button>
       {tech && (
         <div className="player-tech">
+          <div>Browser: {tech.browser} · aiutante: {tech.aiutante}</div>
           <div>Metodo: {tech.metodo}</div>
           <div>Stato: {tech.stato}</div>
           <div>Posizione: {tech.posizione}</div>
