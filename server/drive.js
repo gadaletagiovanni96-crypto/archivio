@@ -137,7 +137,7 @@ async function serviceAccountCanRead(fileId, token) {
     if (!res.ok) {
       console.warn(
         `Avviso: l'account di servizio non vede il file ${fileId} (${res.status}). ` +
-          `Condividi la sua cartella con ${serviceAccountEmail()}. Per ora uso la chiave API.`
+          `Condividi la sua cartella con ${serviceAccountEmail()}.`
       );
     }
   } catch {
@@ -147,22 +147,25 @@ async function serviceAccountCanRead(fileId, token) {
   return viaToken;
 }
 
-export async function directVideoUrl(fileId, { fresh = false, preferKey = false } = {}) {
-  const base = `${API}/${fileId}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`;
+/**
+ * Modi con cui il browser può scaricare il video direttamente da Google, in ordine di preferenza.
+ * - token: permesso temporaneo dell'account di servizio (usato dal service worker del browser)
+ * - keyUrl: accesso anonimo con la chiave API (il file deve essere "Chiunque abbia il link")
+ * - publicUrl: download diretto anonimo
+ */
+export async function directVideoOptions(fileId, { fresh = false } = {}) {
   const token = await getAccessToken(fresh ? Infinity : 40 * 60 * 1000).catch((err) => {
     console.error(`✖ ${err.message}`);
     return null;
   });
   if (fresh) directAccessCache.delete(fileId);
-  const useToken = token && !(preferKey && API_KEY()) && (!API_KEY() || (await serviceAccountCanRead(fileId, token)));
-  if (useToken) {
-    return { url: `${base}&access_token=${encodeURIComponent(token)}`, via: 'account di servizio', expiresAt: accessTokenExpiry() };
-  }
-  if (API_KEY()) return { url: `${base}&key=${API_KEY()}`, via: 'chiave API', expiresAt: null };
+  const base = `${API}/${fileId}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`;
   return {
-    url: `https://drive.usercontent.google.com/download?id=${fileId}&export=download&confirm=t`,
-    via: 'download diretto',
-    expiresAt: null,
+    fileId,
+    token: token && (await serviceAccountCanRead(fileId, token)) ? token : null,
+    expiresAt: token ? accessTokenExpiry() : null,
+    keyUrl: API_KEY() ? `${base}&key=${API_KEY()}` : null,
+    publicUrl: `https://drive.usercontent.google.com/download?id=${fileId}&export=download&confirm=t`,
   };
 }
 

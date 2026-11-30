@@ -64,7 +64,7 @@ Ogni membro della famiglia, **dal proprio account**:
 
 Tutti i video dentro la cartella, anche quelli aggiunti in futuro, diventano accessibili col link.
 
-6. **Importante:** condividi la cartella anche con l'**indirizzo dell'account di servizio** che creerai nella
+6. **Importante:** condividi la cartella con l'**indirizzo dell'account di servizio** che creerai nella
    **Parte 3B** (finisce con `.iam.gserviceaccount.com`). Le istruzioni sono lì: se stai leggendo per la
    prima volta, fai prima la Parte 3B e poi torna qui.
 
@@ -165,6 +165,10 @@ Ogni membro della famiglia, **dal proprio account Google**, per la propria carte
 4. **Condividi** (se Google avvisa che l'indirizzo è esterno, conferma con **Condividi comunque**).
 
 Basta farlo una volta per cartella: anche i video aggiunti dopo saranno visibili al sito.
+
+> Con la condivisione all'account di servizio la cartella **può restare privata**: non serve "Chiunque abbia il link".
+> Il browser scarica i video direttamente da Google usando il permesso dell'account di servizio.
+> "Chiunque abbia il link" è solo un'alternativa di riserva (usata se l'account di servizio non vede il file).
 
 > Manda l'indirizzo dell'account di servizio ai familiari via WhatsApp o email: **solo l'indirizzo**, mai il file `.json`.
 

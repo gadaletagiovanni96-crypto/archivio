@@ -3,6 +3,20 @@ import { streamUrl } from '../api.js';
 import { clearProgress, formatClock, getProgress, saveProgress } from '../utils.js';
 import { BackIcon, ReplayIcon } from './Icons.jsx';
 
+/** Attende che l'aiutante del browser (service worker) sia attivo su questa pagina. */
+async function serviceWorkerReady() {
+  if (!('serviceWorker' in navigator)) return false;
+  if (navigator.serviceWorker.controller) return true;
+  const timeout = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  await Promise.race([navigator.serviceWorker.ready, timeout(3000)]);
+  if (navigator.serviceWorker.controller) return true;
+  await Promise.race([
+    new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true })),
+    timeout(1500),
+  ]);
+  return Boolean(navigator.serviceWorker.controller);
+}
+
 export default function Player({ video, onClose }) {
   const ref = useRef(null);
   const lastSave = useRef(0);
@@ -11,38 +25,57 @@ export default function Player({ video, onClose }) {
   const [resumedAt, setResumedAt] = useState(null);
   const [chrome, setChrome] = useState(true);
   const [loading, setLoading] = useState(true);
-  const [source, setSource] = useState(null); // { url, mode: 'direct' | 'proxy' }
-  const resumeAt = useRef(null); // punto da cui ripartire dopo il rinnovo del permesso
+  const [source, setSource] = useState(null); // { url, via }
+  const resumeAt = useRef(null); // punto da cui ripartire dopo un rinnovo
   const retries = useRef(0);
-  const hasPlayed = useRef(false); // il video è partito almeno una volta con l'accesso attuale
-  const triedKey = useRef(false);
+  const hasPlayed = useRef(false); // il video è partito con il metodo attuale
+  const candidates = useRef([]); // metodi di accesso possibili, in ordine
+  const methodIndex = useRef(0);
 
-  const loadSource = useCallback(async ({ fresh = false, viaKey = false } = {}) => {
-    try {
-      const params = new URLSearchParams();
-      if (fresh) params.set('fresh', '1');
-      if (viaKey) params.set('via', 'key');
-      const res = await fetch(`/api/videos/${video.id}/source${params.size ? `?${params}` : ''}`);
-      if (!res.ok) throw new Error(res.status === 401 ? 'sessione' : `errore ${res.status}`);
-      setSource({ ...(await res.json()), loadedAt: Date.now() });
-    } catch (err) {
-      setLoading(false);
-      setError({
-        title: err.message === 'sessione' ? 'Sessione scaduta' : 'Connessione non riuscita',
-        text:
-          err.message === 'sessione'
-            ? 'Ricarica la pagina ed entra di nuovo con la password.'
-            : 'Il server non risponde. Controlla la connessione o che il sito sia acceso, poi riprova.',
-        details: [],
-      });
-    }
-  }, [video.id]);
+  const loadSource = useCallback(
+    async ({ fresh = false } = {}) => {
+      try {
+        const [res, swReady] = await Promise.all([
+          fetch(`/api/videos/${video.id}/source${fresh ? '?fresh=1' : ''}`),
+          serviceWorkerReady(),
+        ]);
+        if (!res.ok) throw new Error(res.status === 401 ? 'sessione' : `errore ${res.status}`);
+        const opts = await res.json();
+        const list = [];
+        if (opts.mode === 'proxy') list.push({ via: 'server', url: opts.url });
+        else {
+          if (opts.token && swReady) {
+            list.push({
+              via: 'account di servizio',
+              url: `/gdrive-sw/${encodeURIComponent(opts.fileId)}?access_token=${encodeURIComponent(opts.token)}`,
+            });
+          }
+          if (opts.keyUrl) list.push({ via: 'chiave API', url: opts.keyUrl });
+          if (!list.length) list.push({ via: 'download diretto', url: opts.publicUrl });
+        }
+        candidates.current = list;
+        methodIndex.current = Math.min(methodIndex.current, list.length - 1);
+        setSource({ ...list[methodIndex.current], loadedAt: Date.now() });
+      } catch (err) {
+        setLoading(false);
+        setError({
+          title: err.message === 'sessione' ? 'Sessione scaduta' : 'Connessione non riuscita',
+          text:
+            err.message === 'sessione'
+              ? 'Ricarica la pagina ed entra di nuovo con la password.'
+              : 'Il server non risponde. Controlla la connessione o che il sito sia acceso, poi riprova.',
+          details: [],
+        });
+      }
+    },
+    [video.id]
+  );
 
   useEffect(() => {
     loadSource();
   }, [loadSource]);
 
-  // Dopo un rinnovo il browser deve ricaricare il video anche se l'indirizzo è identico
+  // Dopo un cambio o un rinnovo il browser deve ricaricare il video anche se l'indirizzo è identico
   useEffect(() => {
     if (source && retries.current > 0) ref.current?.load();
   }, [source]);
@@ -114,7 +147,7 @@ export default function Player({ video, onClose }) {
     const mediaError = ref.current?.error;
     const code = mediaError ? ` (codice ${mediaError.code}${mediaError.message ? `: ${mediaError.message}` : ''})` : '';
     // In modalità diretta: chiede a Google un pezzetto del video e mostra la sua risposta esatta
-    if (source?.mode === 'direct') {
+    if (source && source.via !== 'server') {
       try {
         const res = await fetch(source.url, { headers: { Range: 'bytes=0-63' } });
         if (!res.ok) {
@@ -171,7 +204,7 @@ export default function Player({ video, onClose }) {
       const brand = new TextDecoder().decode(head.slice(8, 12));
       const probe = await fetch(`/api/videos/${video.id}/probe`).then((r) => r.json()).catch(() => null);
       const isMov = brand === 'qt  ';
-      if (source?.mode === 'direct' && probe?.verdict === 'ok') {
+      if (source && source.via !== 'server' && probe?.verdict === 'ok') {
         setError({
           title: 'Google non ha consegnato il video al browser',
           text:
@@ -236,21 +269,22 @@ export default function Player({ video, onClose }) {
         }}
         onError={() => {
           const el = ref.current;
-          if (!source?.url) return;
-          // Il permesso di Google dura un'ora: se scade durante un video lungo, lo rinnova e riparte dallo stesso punto.
-          if (source.mode === 'direct' && retries.current < 3) {
+          if (!source?.url || retries.current >= 4) {
+            if (!source?.url) return;
+          } else if (hasPlayed.current) {
+            // Era partito: probabilmente il permesso è scaduto durante la visione. Ne chiede uno nuovo.
             retries.current += 1;
+            hasPlayed.current = false;
             resumeAt.current = el?.currentTime > 0 ? el.currentTime : null;
             setLoading(true);
-            if (!hasPlayed.current && source.via === 'account di servizio' && !triedKey.current) {
-              // Il permesso dell'account di servizio non è stato accettato dal browser: prova con la chiave API
-              triedKey.current = true;
-              loadSource({ viaKey: true });
-            } else {
-              // Probabilmente il permesso è scaduto durante la visione: ne chiede uno nuovo
-              hasPlayed.current = false;
-              loadSource({ fresh: true, viaKey: triedKey.current });
-            }
+            loadSource({ fresh: true });
+            return;
+          } else if (methodIndex.current < candidates.current.length - 1) {
+            // Non è mai partito con questo metodo: prova il successivo
+            retries.current += 1;
+            methodIndex.current += 1;
+            setLoading(true);
+            setSource({ ...candidates.current[methodIndex.current], loadedAt: Date.now() });
             return;
           }
           setLoading(false);

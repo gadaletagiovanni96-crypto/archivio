@@ -8,7 +8,7 @@ import cookieParser from 'cookie-parser';
 import { createAuth } from './auth.js';
 import { createCatalog } from './storage.js';
 import { probeDriveVideo } from './probe.js';
-import { describeAccessMode, directVideoUrl, extractDriveId, forgetCover, getDriveCover, getDriveMetadata, streamDriveFile } from './drive.js';
+import { describeAccessMode, directVideoOptions, extractDriveId, forgetCover, getDriveCover, getDriveMetadata, streamDriveFile } from './drive.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 3001;
@@ -176,8 +176,7 @@ app.get(
     if (!video) return res.status(404).json({ error: 'Video non trovato' });
     res.setHeader('Cache-Control', 'no-store');
     if (STREAM_MODE === 'proxy') return res.json({ mode: 'proxy', url: `/api/videos/${video.id}/stream` });
-    const options = { fresh: req.query.fresh === '1', preferKey: req.query.via === 'key' };
-    res.json({ mode: 'direct', ...(await directVideoUrl(video.driveId, options)) });
+    res.json({ mode: 'direct', ...(await directVideoOptions(video.driveId, { fresh: req.query.fresh === '1' })) });
   })
 );
 
@@ -224,6 +223,10 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Risorsa non trovat
 
 const distDir = path.join(rootDir, 'client', 'dist');
 if (fs.existsSync(distDir)) {
+  app.get('/sw.js', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(distDir, 'sw.js'));
+  });
   app.use(express.static(distDir, { index: false, maxAge: '7d' }));
   app.get('*', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
