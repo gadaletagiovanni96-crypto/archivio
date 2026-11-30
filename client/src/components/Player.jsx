@@ -29,6 +29,7 @@ export default function Player({ video, onClose }) {
   const resumeAt = useRef(null); // punto da cui ripartire dopo un rinnovo
   const retries = useRef(0);
   const hasPlayed = useRef(false); // il video è partito con il metodo attuale
+  const [tech, setTech] = useState(null); // "Dettagli tecnici"
   const candidates = useRef([]); // metodi di accesso possibili, in ordine
   const methodIndex = useRef(0);
 
@@ -47,7 +48,10 @@ export default function Player({ video, onClose }) {
           if (opts.token && swReady) {
             list.push({
               via: 'account di servizio',
-              url: `/gdrive-sw/${encodeURIComponent(opts.fileId)}?access_token=${encodeURIComponent(opts.token)}`,
+              url:
+                `/gdrive-sw/${encodeURIComponent(opts.fileId)}?access_token=${encodeURIComponent(opts.token)}` +
+                (opts.size ? `&size=${opts.size}` : '') +
+                (opts.mimeType ? `&type=${encodeURIComponent(opts.mimeType)}` : ''),
             });
           }
           if (opts.keyUrl) list.push({ via: 'chiave API', url: opts.keyUrl });
@@ -119,6 +123,7 @@ export default function Player({ video, onClose }) {
 
   function onLoadedMetadata() {
     const el = ref.current;
+    hasPlayed.current = true; // il metodo di accesso funziona: in caso di errore si rinnova il permesso
     if (resumeAt.current !== null) {
       // Ripresa dopo il rinnovo automatico del permesso di Google
       el.currentTime = resumeAt.current;
@@ -238,6 +243,37 @@ export default function Player({ video, onClose }) {
     }
   }
 
+  async function showTech() {
+    const el = ref.current;
+    const buffered = [];
+    for (let i = 0; el && i < el.buffered.length; i++) {
+      buffered.push(`${formatClock(el.buffered.start(i))}–${formatClock(el.buffered.end(i))}`);
+    }
+    const info = {
+      metodo: source?.via || '?',
+      stato: el ? `pronto ${el.readyState}/4 · rete ${el.networkState} · ${el.paused ? 'in pausa' : 'in riproduzione'}` : '?',
+      posizione: el ? `${formatClock(el.currentTime)} / ${formatClock(el.duration)}` : '?',
+      caricato: buffered.join(', ') || 'niente',
+      errore: el?.error ? `${el.error.code} ${el.error.message || ''}` : 'nessuno',
+      richieste: [],
+    };
+    const sw = navigator.serviceWorker?.controller;
+    if (sw) {
+      info.richieste = await new Promise((resolve) => {
+        const onMsg = (e) => {
+          if (e.data?.type === 'sw-stats') {
+            navigator.serviceWorker.removeEventListener('message', onMsg);
+            resolve(e.data.stats);
+          }
+        };
+        navigator.serviceWorker.addEventListener('message', onMsg);
+        sw.postMessage('stats');
+        setTimeout(() => resolve([]), 1500);
+      });
+    } else info.richieste = [{ detail: 'aiutante del browser non attivo su questa pagina' }];
+    setTech(info);
+  }
+
   function restart() {
     ref.current.currentTime = 0;
     clearProgress(video.id);
@@ -306,6 +342,33 @@ export default function Player({ video, onClose }) {
       </div>
 
       {loading && !error && <div className="spinner" aria-label="Caricamento" />}
+
+      <button className="btn btn-glass btn-sm player-tech-btn" onClick={() => (tech ? setTech(null) : showTech())}>
+        {tech ? 'Chiudi dettagli' : 'Dettagli tecnici'}
+      </button>
+      {tech && (
+        <div className="player-tech">
+          <div>Metodo: {tech.metodo}</div>
+          <div>Stato: {tech.stato}</div>
+          <div>Posizione: {tech.posizione}</div>
+          <div>Caricato: {tech.caricato}</div>
+          <div>Errore video: {tech.errore}</div>
+          <div>Ultime richieste a Google:</div>
+          <ul>
+            {tech.richieste.length === 0 && <li>nessuna</li>}
+            {tech.richieste.map((r, i) => (
+              <li key={i}>
+                {[r.at, r.range && `byte ${r.range}${r.total ? `/${r.total}` : ''}`, r.status && `esito ${r.status}`, r.ms && `${r.ms} ms`, r.detail]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </li>
+            ))}
+          </ul>
+          <button className="btn btn-light btn-sm" onClick={showTech}>
+            Aggiorna
+          </button>
+        </div>
+      )}
 
       {resumedAt !== null && (
         <div className="player-toast">

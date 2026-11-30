@@ -122,29 +122,31 @@ function boundedRange(header) {
  * senza passare dal server (che così non consuma traffico).
  * Con l'account di servizio include un permesso temporaneo (1 ora, sola lettura).
  */
-const directAccessCache = new Map(); // fileId -> { viaToken: boolean, at }
+const directAccessCache = new Map(); // fileId -> { ok, size, mimeType, at }
 
-/** Controlla (con una piccola richiesta) se l'account di servizio vede il file. */
-async function serviceAccountCanRead(fileId, token) {
+/** Controlla (con una piccola richiesta) se l'account di servizio vede il file, e ne legge dimensione e tipo. */
+async function serviceAccountFileInfo(fileId, token) {
   const cached = directAccessCache.get(fileId);
-  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.viaToken;
-  let viaToken = false;
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached;
+  let info = { ok: false, size: null, mimeType: null };
   try {
-    const res = await fetch(`${API}/${fileId}?fields=id&supportsAllDrives=true`, {
+    const res = await fetch(`${API}/${fileId}?fields=id,size,mimeType&supportsAllDrives=true`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    viaToken = res.ok;
-    if (!res.ok) {
+    if (res.ok) {
+      const meta = await res.json();
+      info = { ok: true, size: meta.size ? Number(meta.size) : null, mimeType: meta.mimeType || null };
+    } else {
       console.warn(
         `Avviso: l'account di servizio non vede il file ${fileId} (${res.status}). ` +
           `Condividi la sua cartella con ${serviceAccountEmail()}.`
       );
     }
   } catch {
-    viaToken = true; // errore di rete: si prova comunque col permesso
+    info = { ok: true, size: null, mimeType: null }; // errore di rete: si prova comunque col permesso
   }
-  directAccessCache.set(fileId, { viaToken, at: Date.now() });
-  return viaToken;
+  directAccessCache.set(fileId, { ...info, at: Date.now() });
+  return info;
 }
 
 /**
@@ -160,9 +162,12 @@ export async function directVideoOptions(fileId, { fresh = false } = {}) {
   });
   if (fresh) directAccessCache.delete(fileId);
   const base = `${API}/${fileId}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`;
+  const info = token ? await serviceAccountFileInfo(fileId, token) : { ok: false };
   return {
     fileId,
-    token: token && (await serviceAccountCanRead(fileId, token)) ? token : null,
+    token: token && info.ok ? token : null,
+    size: info.size || null,
+    mimeType: info.mimeType || null,
     expiresAt: token ? accessTokenExpiry() : null,
     keyUrl: API_KEY() ? `${base}&key=${API_KEY()}` : null,
     publicUrl: `https://drive.usercontent.google.com/download?id=${fileId}&export=download&confirm=t`,

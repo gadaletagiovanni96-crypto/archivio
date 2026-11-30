@@ -280,6 +280,15 @@ a { color: inherit; }
   background: rgba(20, 20, 24, 0.9); padding: 0.6rem 0.8rem 0.6rem 1.1rem; border-radius: 8px;
   display: flex; align-items: center; gap: 1rem; animation: fade 0.3s;
 }
+.player-tech-btn { position: absolute; top: 1.2rem; right: 1.5rem; opacity: 0.85; transition: opacity 0.4s; }
+.player-idle .player-tech-btn { opacity: 0; }
+.player-tech {
+  position: absolute; top: 4rem; right: 1.5rem; width: min(460px, calc(100% - 32px)); max-height: 70vh; overflow: auto;
+  background: rgba(15, 15, 18, 0.94); border-radius: 8px; padding: 0.9rem 1rem; z-index: 2;
+  font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; line-height: 1.5; color: #e4e4e7;
+}
+.player-tech ul { margin: 0.3rem 0 0.7rem; padding-left: 1.1rem; }
+.player-tech li { word-break: break-word; }
 .player-error {
   position: absolute; max-width: 520px; margin: 0 16px; background: var(--bg-2); padding: 2rem;
   border-radius: 10px; text-align: center;
