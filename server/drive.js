@@ -127,7 +127,8 @@ const directAccessCache = new Map(); // fileId -> { ok, size, mimeType, at }
 /** Controlla (con una piccola richiesta) se l'account di servizio vede il file, e ne legge dimensione e tipo. */
 async function serviceAccountFileInfo(fileId, token) {
   const cached = directAccessCache.get(fileId);
-  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached;
+  // Esito positivo ricordato 10 minuti, negativo solo 1 minuto (così una condivisione appena fatta vale subito)
+  if (cached && Date.now() - cached.at < (cached.ok ? 10 * 60 * 1000 : 60 * 1000)) return cached;
   let info = { ok: false, size: null, mimeType: null };
   try {
     const res = await fetch(`${API}/${fileId}?fields=id,size,mimeType&supportsAllDrives=true`, {
