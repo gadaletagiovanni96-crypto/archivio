@@ -8,7 +8,7 @@ import cookieParser from 'cookie-parser';
 import { createAuth } from './auth.js';
 import { createCatalog } from './storage.js';
 import { probeDriveVideo } from './probe.js';
-import { describeAccessMode, directVideoOptions, extractDriveId, forgetCover, getDriveCover, getDriveMetadata, streamDriveFile } from './drive.js';
+import { checkFileAccess, describeAccessMode, directVideoOptions, extractDriveId, forgetCover, getDriveCover, getDriveMetadata, streamDriveFile } from './drive.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 3001;
@@ -43,7 +43,8 @@ const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next
 
 app.get('/healthz', (_req, res) => res.send('ok'));
 
-app.get('/api/session', (req, res) => res.json({ authenticated: auth.isAuthenticated(req) }));
+const VERSION = (process.env.RENDER_GIT_COMMIT || 'locale').slice(0, 7);
+app.get('/api/session', (req, res) => res.json({ authenticated: auth.isAuthenticated(req), version: VERSION }));
 
 app.post('/api/login', (req, res) => {
   if (auth.tooManyAttempts(req.ip)) {
@@ -191,6 +192,15 @@ app.get(
 );
 
 app.get(
+  '/api/videos/:id/check',
+  asyncRoute(async (req, res) => {
+    const video = catalog.get(req.params.id);
+    if (!video) return res.status(404).json({ error: 'Video non trovato' });
+    res.json(await checkFileAccess(video.driveId));
+  })
+);
+
+app.get(
   '/api/videos/:id/probe',
   asyncRoute(async (req, res) => {
     const video = catalog.get(req.params.id);
@@ -244,7 +254,7 @@ app.use((err, _req, res, _next) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`✔ Archivio Gadaleta in ascolto su http://localhost:${PORT}`);
+  console.log(`✔ Archivio Gadaleta (versione ${VERSION}) in ascolto su http://localhost:${PORT}`);
   startKeepAwake();
 });
 

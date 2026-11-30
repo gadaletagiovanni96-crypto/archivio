@@ -313,3 +313,74 @@ export async function getDriveCover(fileId) {
 export function forgetCover(fileId) {
   coverCache.delete(fileId);
 }
+
+// --- Verifica dell'accesso a un file (per il pulsante "Verifica accesso") -------
+
+async function tryRequest(label, url, headers = {}) {
+  try {
+    const res = await fetch(url, { headers, redirect: 'follow' });
+    const type = res.headers.get('content-type') || '';
+    const ok = res.ok && !type.includes('text/html');
+    let detail = '';
+    if (!ok || type.includes('json')) {
+      const text = await res.text().catch(() => '');
+      detail = describeGoogleError(text);
+      if (ok && type.includes('json')) {
+        try {
+          const m = JSON.parse(text);
+          detail = [
+            m.name && `nome: ${m.name}`,
+            m.size && `dimensione: ${(Number(m.size) / 1e9).toFixed(2)} GB`,
+            m.mimeType && `tipo: ${m.mimeType}`,
+            m.capabilities && `download consentito: ${m.capabilities.canDownload ? 'sì' : 'NO'}`,
+            m.copyRequiresWriterPermission && 'download limitato ai soli editor: SÌ',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+        } catch {
+          /* non JSON */
+        }
+      }
+    } else {
+      await res.body?.cancel();
+      detail = `ricevuti dati video (${res.status})`;
+    }
+    return { label, ok, status: res.status, detail };
+  } catch (err) {
+    return { label, ok: false, status: 'rete', detail: err.message };
+  }
+}
+
+export async function checkFileAccess(fileId) {
+  const results = [];
+  const fields = 'id,name,size,mimeType,capabilities(canDownload),copyRequiresWriterPermission';
+  const email = serviceAccountEmail();
+  if (!email) {
+    results.push({ label: 'Account di servizio', ok: false, status: '-', detail: 'non configurato sul server' });
+  } else {
+    let token = null;
+    try {
+      token = await getAccessToken();
+    } catch (err) {
+      results.push({ label: 'Account di servizio: accesso', ok: false, status: '-', detail: err.message });
+    }
+    if (token) {
+      const auth = { Authorization: `Bearer ${token}` };
+      results.push(await tryRequest(`Account di servizio (${email}): informazioni`, `${API}/${fileId}?fields=${fields}&supportsAllDrives=true`, auth));
+      results.push(
+        await tryRequest(
+          'Account di servizio: scaricamento',
+          `${API}/${fileId}?alt=media&supportsAllDrives=true&acknowledgeAbuse=true`,
+          { ...auth, Range: 'bytes=0-1023' }
+        )
+      );
+    }
+  }
+  if (API_KEY()) {
+    results.push(await tryRequest('Chiave API: informazioni', `${API}/${fileId}?fields=id,name&supportsAllDrives=true&key=${API_KEY()}`));
+  } else {
+    results.push({ label: 'Chiave API', ok: false, status: '-', detail: 'non configurata sul server' });
+  }
+  directAccessCache.delete(fileId);
+  return { fileId, results };
+}

@@ -249,6 +249,14 @@ a { color: inherit; }
 .details-body p { margin: 0; line-height: 1.55; white-space: pre-wrap; }
 .details-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; margin-top: 0.5rem; }
 
+.check-box {
+  background: rgba(0, 0, 0, 0.35); border-radius: 8px; padding: 0.8rem 1rem;
+  font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; line-height: 1.5;
+}
+.check-box ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.5rem; }
+.check-ok b { color: #4ade80; }
+.check-ko b { color: #f87171; }
+.check-detail { color: var(--muted); word-break: break-word; }
 .form-modal { width: min(560px, 100%); }
 .video-form { padding: 2.2rem; display: flex; flex-direction: column; gap: 1.1rem; }
 .video-form h2 { margin: 0 0 0.3rem; }

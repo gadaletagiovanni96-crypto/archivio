@@ -8,6 +8,26 @@ export default function DetailsModal({ video, progress, onClose, onPlay, onEdit,
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [check, setCheck] = useState(null); // null | 'loading' | { results }
+
+  async function verify() {
+    setCheck('loading');
+    try {
+      const res = await fetch(`/api/videos/${video.id}/check`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Errore ${res.status}`);
+      const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
+      data.results.push({
+        label: 'Aiutante del browser (service worker)',
+        ok: Boolean(sw),
+        status: sw ? 'attivo' : 'NON attivo',
+        detail: sw ? 'necessario per i video condivisi solo con l’account di servizio' : 'ricarica la pagina normalmente (senza Ctrl+F5) e riprova',
+      });
+      setCheck(data);
+    } catch (err) {
+      setCheck({ results: [{ label: 'Verifica', ok: false, status: '-', detail: err.message }] });
+    }
+  }
 
   async function remove() {
     setBusy(true);
@@ -40,7 +60,26 @@ export default function DetailsModal({ video, progress, onClose, onPlay, onEdit,
         </div>
         <p className={video.description ? '' : 'muted'}>{video.description || 'Nessuna descrizione.'}</p>
         {error && <div className="form-error">{error}</div>}
+        {check && (
+          <div className="check-box">
+            {check === 'loading' ? (
+              <span className="muted">Verifica in corso…</span>
+            ) : (
+              <ul>
+                {check.results.map((r) => (
+                  <li key={r.label} className={r.ok ? 'check-ok' : 'check-ko'}>
+                    <b>{r.ok ? '✔' : '✖'} {r.label}</b> — {r.status}
+                    {r.detail && <div className="check-detail">{r.detail}</div>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <div className="details-actions">
+          <button className="btn btn-glass" onClick={verify} disabled={check === 'loading'}>
+            Verifica accesso
+          </button>
           <button className="btn btn-glass" onClick={() => onEdit(video)}>
             <EditIcon width={18} height={18} /> Modifica
           </button>

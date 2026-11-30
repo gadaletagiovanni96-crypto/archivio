@@ -25,6 +25,7 @@ export default function App() {
   const [form, setForm] = useState(null); // { video?: object }
   const [progress, setProgress] = useState(getAllProgress);
   const [featuredSeed] = useState(() => Math.random());
+  const [version, setVersion] = useState('');
 
   const handleError = useCallback((err) => {
     if (err.status === 401) setAuth(false);
@@ -47,7 +48,10 @@ export default function App() {
   useEffect(() => {
     api
       .session()
-      .then((s) => setAuth(s.authenticated))
+      .then((s) => {
+        setVersion(s.version || '');
+        setAuth(s.authenticated);
+      })
       .catch(() => setAuth(false));
   }, []);
 
@@ -202,7 +206,10 @@ export default function App() {
         </>
       )}
 
-      <footer className="footer muted">Famiglia Gadaleta · i nostri ricordi, sempre a portata di click.</footer>
+      <footer className="footer muted">
+        Famiglia Gadaleta · i nostri ricordi, sempre a portata di click.
+        {version && <div className="small">versione {version}</div>}
+      </footer>
 
       {details && (
         <DetailsModal
